@@ -23,6 +23,7 @@ import argparse
 import io
 import json
 import math
+import os
 import sys
 import urllib.request
 import zipfile
@@ -696,6 +697,86 @@ def print_report(
     print("=" * 118 + "\n")
 
 
+def format_telegram_message(
+    results: List[ScanResult],
+    regimes: Optional[List[IndexRegime]],
+    capital: float,
+    dashboard_url: str = "https://rohan-singh-glitch.github.io/swing-terminal/",
+) -> str:
+    """Build a concise mobile-friendly HTML Telegram message with top 5 setups."""
+    today_str = datetime.now().strftime("%d %b %Y")
+    lines = [f"<b>📈 NSE SWING FOCUS LIST — {today_str}</b>"]
+
+    if regimes:
+        label, _ = summarize_regime(regimes)
+        lines.append(f"<b>Regime:</b> {label}")
+        idx_bits = []
+        for r in regimes:
+            icon = "🟢" if r.above_20ema else "🔴"
+            short = r.name if r.name == "Nifty 50" else r.name.replace("Nifty ", "")
+            idx_bits.append(f"{icon} {short}")
+        lines.append(" | ".join(idx_bits))
+
+    lines.append(f"<b>Per-Trade Size:</b> ₹{capital:,.0f}")
+    lines.append("")
+
+    focus = [r for r in results if r.inside_bar and r.score >= 45]
+    focus.sort(
+        key=lambda r: (r.setup_type == "FRESH_IPO_IB", r.checklist_passed == 4, r.stop_fits_rule, r.score),
+        reverse=True,
+    )
+
+    if not focus:
+        lines.append("<i>No high-conviction Inside Bar / Fresh IPO setups today. Stay patient and protect capital.</i>")
+    else:
+        lines.append(f"<b>Top {min(len(focus), 5)} Setups (after 9:25 AM):</b>")
+        for r in focus[:5]:
+            ipo_tag = f" [Day-{r.days_listed} IPO]" if r.days_listed <= 20 else ""
+            rs_tag = f" | RS {r.rs_vs_nifty_20d:+.1f}%" if r.rs_vs_nifty_20d is not None else ""
+            lines.append(
+                f"• <b>{r.symbol}</b>{ipo_tag} ({r.checklist_passed}/4{rs_tag}) — Score {r.score}"
+            )
+            lines.append(
+                f"  Buy: <code>{r.pivot_buy:.2f}</code> (Cap <code>{r.limit_cap:.2f}</code>) | SL: <code>{r.stop_loss:.2f}</code> ({r.stop_pct:.1f}%) | Qty: <b>{r.qty}</b>"
+            )
+            extra = f" | LDH: <code>{r.ldh_breakout_pivot:.2f}</code>" if r.ldh_breakout_pivot else ""
+            lines.append(
+                f"  +2R BE: <code>{r.be_trigger_2r:.2f}</code> | +3R 50%: <code>{r.target_50pct_3r:.2f}</code>{extra}"
+            )
+
+    lines.append("")
+    lines.append(f'🔗 <a href="{dashboard_url}">Open Full Terminal &amp; IB Calc</a>')
+    return "\n".join(lines)
+
+
+def send_telegram_alert(message_html: str) -> bool:
+    """Send HTML message via Telegram Bot API using TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID env vars."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        print("[i] Telegram skipped (TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set).")
+        return False
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = json.dumps({
+        "chat_id": chat_id,
+        "text": message_html,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status == 200:
+                print("[+] Sent Focus List alert to Telegram.")
+                return True
+            print(f"[!] Telegram returned HTTP {resp.status}")
+            return False
+    except Exception as exc:
+        print(f"[!] Telegram send failed: {exc}")
+        return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Evening NSE Swing Scanner (Fresh IPO Inside Bar + Tight 50 EMA Base + Volume Dry-Up)"
@@ -709,6 +790,7 @@ def main() -> int:
     parser.add_argument("--source", choices=["auto", "bhavcopy", "yfinance"], default="auto", help="Data source (default: auto = NSE Bhavcopy with yfinance fallback)")
     parser.add_argument("--csv", action="store_true", help="Export results to focus_list_YYYY-MM-DD.csv and latest_scan.csv")
     parser.add_argument("--write-latest", action="store_true", help="Also write latest_scan.csv and latest_regime.json for GitHub Pages")
+    parser.add_argument("--telegram", action="store_true", help="Send top focus setups to Telegram via env secrets")
     args = parser.parse_args()
 
     symbols = load_watchlist(args.watchlist, args.symbols)
@@ -771,6 +853,11 @@ def main() -> int:
             }
             Path("latest_regime.json").write_text(json.dumps(regime_payload, indent=2), encoding="utf-8")
             print("[i] Updated latest_scan.csv and latest_regime.json for web UI.")
+
+    if args.telegram:
+        dash_url = os.environ.get("DASHBOARD_URL", "https://rohan-singh-glitch.github.io/swing-terminal/")
+        msg = format_telegram_message(results, regimes, effective_capital, dashboard_url=dash_url)
+        send_telegram_alert(msg)
 
     return 0
 

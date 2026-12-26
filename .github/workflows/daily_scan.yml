@@ -22,8 +22,11 @@ jobs:
           key: nse-bhavcopy-${{ runner.os }}
       - name: Install dependencies
         run: pip install yfinance pandas numpy
-      - name: Run Evening Swing Scanner
-        run: python swing_scanner.py --watchlist watchlist.txt --capital 20000 --source auto --write-latest
+      - name: Run Evening Swing Scanner + Telegram Alert
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python swing_scanner.py --watchlist watchlist.txt --capital 20000 --source auto --write-latest --telegram
       - name: Commit updated scan for GitHub Pages
         run: |
           git config user.name "github-actions[bot]"
