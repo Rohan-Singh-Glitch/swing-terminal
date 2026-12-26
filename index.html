@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NSE Swing Terminal — Tight Base &amp; Inside Bar Scanner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            bg: '#090E1A',
+            card: '#111827',
+            cardHover: '#162033',
+            border: '#1F2937',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #090E1A;
+      color: #F3F4F6;
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  </style>
+</head>
+<body class="min-h-screen pb-24 md:pb-10">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-[#090E1A]/95 backdrop-blur border-b border-gray-800">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+          <i data-lucide="activity" class="w-5 h-5 text-emerald-400"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-bold tracking-tight text-white truncate">NSE Swing Terminal</h1>
+            <span id="dataSourceBadge" class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">Demo Data</span>
+          </div>
+          <p class="text-[11px] text-gray-400 truncate">Tight Base · Inside Bar · FYERS 50/50 Rules</p>
+        </div>
+      </div>
+
+      <!-- Desktop Nav -->
+      <nav class="hidden md:flex items-center gap-1 bg-gray-900/90 p-1 rounded-xl border border-gray-800">
+        <button data-tab="scanner" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-emerald-500/20 text-emerald-300">Focus List</button>
+        <button data-tab="calculator" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors text-gray-400 hover:text-white">IB Calculator</button>
+        <button data-tab="watchlist" class="nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors text-gray-400 hover:text-white">Watchlist &amp; MCP</button>
+      </nav>
+
+      <!-- Import CSV Action -->
+      <div class="flex items-center gap-2 shrink-0">
+        <label for="csvFileInput" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-semibold transition">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Import CSV</span>
+          <span class="sm:hidden">CSV</span>
+        </label>
+        <input id="csvFileInput" type="file" accept=".csv,text/csv" class="hidden" />
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 pt-4 space-y-4">
+
+    <!-- Market Regime Switch (Nifty 50 · Midcap 150 · MidSmallcap 400) -->
+    <section class="bg-[#111827] border border-gray-800 rounded-2xl p-3.5 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold text-white uppercase tracking-wide">Market Regime</span>
+          <span id="regimeVerdictBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">STRONG · 100% Size (4 Slots)</span>
+        </div>
+        <span class="text-[11px] text-gray-400">Tap an index to toggle 20 EMA status</span>
+      </div>
+      <div id="regimePills" class="grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
+    </section>
+
+    <!-- Capital & Portfolio Slots Strip -->
+    <section class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div class="bg-[#111827] border border-gray-800 rounded-2xl p-3">
+        <div class="text-[11px] text-gray-400 font-medium">Total Capital</div>
+        <div class="mt-1 flex items-center gap-1">
+          <span class="text-sm font-mono text-gray-400">₹</span>
+          <input id="totalCapitalInput" type="number" value="80000" step="5000" min="10000"
+            class="w-full bg-transparent text-base font-bold font-mono text-white focus:outline-none focus:text-emerald-400" />
+        </div>
+      </div>
+      <div class="bg-[#111827] border border-gray-800 rounded-2xl p-3">
+        <div class="text-[11px] text-gray-400 font-medium">Per Trade (4 Slots)</div>
+        <div id="perTradeDisplay" class="mt-1 text-base font-bold font-mono text-emerald-400">₹20,000</div>
+      </div>
+      <div class="bg-[#111827] border border-gray-800 rounded-2xl p-3">
+        <div class="text-[11px] text-gray-400 font-medium">Focus Starred</div>
+        <div class="mt-1 flex items-baseline gap-1.5">
+          <span id="starredCountDisplay" class="text-base font-bold font-mono text-white">0</span>
+          <span class="text-[11px] text-gray-400">/ 5–8 target</span>
+        </div>
+      </div>
+      <div class="bg-[#111827] border border-gray-800 rounded-2xl p-3">
+        <div class="text-[11px] text-gray-400 font-medium">Max Stop Rule</div>
+        <div class="mt-1 flex items-center gap-1.5">
+          <input id="maxStopInput" type="number" value="3.5" step="0.5" min="1" max="10"
+            class="w-12 bg-gray-900 border border-gray-700 rounded-lg px-1.5 py-0.5 text-sm font-bold font-mono text-amber-300 focus:outline-none focus:border-emerald-500" />
+          <span class="text-xs text-gray-400">% cap</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1: SCANNER & FOCUS LIST -->
+    <section id="tab-scanner" class="tab-panel active space-y-3.5">
+
+      <!-- Search + Filter Chips -->
+      <div class="space-y-2.5">
+        <div class="flex flex-col sm:flex-row gap-2">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input id="searchInput" type="text" placeholder="Search NSE symbol or setup (e.g. BEL, IPO, VCP)..."
+              class="w-full bg-[#111827] border border-gray-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500" />
+          </div>
+          <select id="sortSelect"
+            class="bg-[#111827] border border-gray-800 rounded-xl px-3.5 py-2.5 text-xs font-medium text-gray-200 focus:outline-none focus:border-emerald-500">
+            <option value="score">Sort: Highest Score</option>
+            <option value="stop_asc">Sort: Tightest Stop %</option>
+            <option value="rs_desc">Sort: Strongest RS vs Nifty</option>
+            <option value="vol_desc">Sort: Buyer/Seller Vol</option>
+            <option value="starred">Sort: Starred First</option>
+          </select>
+        </div>
+
+        <div id="filterChips" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          <button data-filter="all" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">All Setups</button>
+          <button data-filter="inside_bar" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#111827] text-gray-300 border border-gray-800 hover:border-gray-700">Inside Bar Only</button>
+          <button data-filter="fits_sl" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#111827] text-gray-300 border border-gray-800 hover:border-gray-700">SL &le; 3.5%</button>
+          <button data-filter="vol_dryup" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#111827] text-gray-300 border border-gray-800 hover:border-gray-700">Vol Dry-Up</button>
+          <button data-filter="rs_strong" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#111827] text-gray-300 border border-gray-800 hover:border-gray-700">RS &ge; +5%</button>
+          <button data-filter="check4" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#111827] text-emerald-300 border border-emerald-500/30 hover:border-emerald-400">4/4 Checklist</button>
+          <button data-filter="fresh_ipo" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#111827] text-purple-300 border border-purple-500/30 hover:border-purple-400">Fresh IPO (&le;20d)</button>
+          <button data-filter="ipo" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#111827] text-gray-300 border border-gray-800 hover:border-gray-700">IPO Base</button>
+          <button data-filter="ema50" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#111827] text-gray-300 border border-gray-800 hover:border-gray-700">Near 50 EMA</button>
+          <button data-filter="starred" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#111827] text-gray-300 border border-gray-800 hover:border-gray-700">Starred</button>
+        </div>
+      </div>
+
+      <!-- Result Cards -->
+      <div id="scannerCards" class="space-y-3"></div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="hidden bg-[#111827] border border-gray-800 rounded-2xl p-8 text-center">
+        <i data-lucide="filter-x" class="w-8 h-8 text-gray-500 mx-auto mb-2"></i>
+        <p class="text-sm font-semibold text-gray-200">No stocks match these filters</p>
+        <p class="text-xs text-gray-400 mt-1">Try switching to "All Setups" or import your latest evening CSV from <code class="text-emerald-400">swing_scanner.py --csv</code>.</p>
+      </div>
+    </section>
+
+    <!-- TAB 2: INSIDE BAR & 50/50 EXIT CALCULATOR -->
+    <section id="tab-calculator" class="tab-panel space-y-4">
+      <div class="bg-[#111827] border border-gray-800 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Inside Bar &amp; 50/50 Exit Planner</h2>
+            <p class="text-xs text-gray-400 mt-0.5">Instant NSE ₹0.05-tick levels for FYERS Automate</p>
+          </div>
+          <span class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-gray-900 border border-gray-700 text-emerald-400">FYERS CNC</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label for="calcSymbol" class="block text-[11px] text-gray-400 font-medium mb-1">NSE Symbol</label>
+            <input id="calcSymbol" type="text" value="BEL"
+              class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm font-mono uppercase text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label for="calcIbHigh" class="block text-[11px] text-gray-400 font-medium mb-1">Inside Bar High (₹)</label>
+            <input id="calcIbHigh" type="number" value="312.50" step="0.05"
+              class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label for="calcIbLow" class="block text-[11px] text-gray-400 font-medium mb-1">Inside Bar Low (₹)</label>
+            <input id="calcIbLow" type="number" value="303.80" step="0.05"
+              class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label for="calcConviction" class="block text-[11px] text-gray-400 font-medium mb-1">Conviction Sizing</label>
+            <select id="calcConviction"
+              class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+              <option value="0.5">0.5× Starter (₹10,000)</option>
+              <option value="1" selected>1.0× Standard (₹20,000)</option>
+              <option value="1.5">1.5× High Conviction (₹30,000)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Warning banner if stop > maxStop -->
+        <div id="calcStopWarning" class="hidden rounded-xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-300 flex items-start gap-2">
+          <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 mt-0.5"></i>
+          <span id="calcStopWarningText"></span>
+        </div>
+
+        <!-- Computed Order Ticket Grid -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5" id="calcOutputGrid"></div>
+
+        <!-- Risk-Reward Visual Chart -->
+        <div class="bg-gray-900/70 border border-gray-800 rounded-xl p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-gray-300">Payoff Breakdown (after ~₹110 FYERS round-trip cost)</span>
+            <span id="calcCostPct" class="text-[11px] font-mono text-gray-400"></span>
+          </div>
+          <div class="relative h-48">
+            <canvas id="calcChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: WATCHLIST (<= 100) & NSE MCP SYNC -->
+    <section id="tab-watchlist" class="tab-panel space-y-4">
+
+      <!-- NSE MCP Endpoints Card -->
+      <div class="bg-[#111827] border border-gray-800 rounded-2xl p-4 sm:p-5 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">NSE Official MCP Endpoints</h2>
+            <p class="text-xs text-gray-400 mt-0.5">Free, read-only Streamable HTTP endpoints from NSE for your local scanner or AI workflow</p>
+          </div>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">No API Key</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="bg-gray-900/80 border border-gray-800 rounded-xl p-3 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-emerald-300">CM Market Live (1–3 min delay)</span>
+              <button data-copy="https://mcp.nseindia.in/cmmkt/mcp" class="copy-btn text-[11px] px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 inline-flex items-center gap-1">
+                <i data-lucide="copy" class="w-3 h-3"></i> Copy
+              </button>
+            </div>
+            <code class="block text-[11px] font-mono text-gray-300 break-all">https://mcp.nseindia.in/cmmkt/mcp</code>
+            <p class="text-[11px] text-gray-400">Current-day snapshots: stock quotes, top gainers/losers, and live index levels during market hours.</p>
+          </div>
+
+          <div class="bg-gray-900/80 border border-gray-800 rounded-xl p-3 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-sky-300">NSE Bhavcopy (5-Yr EOD History)</span>
+              <button data-copy="https://mcp.nseindia.in/bhavcopy/cm/mcp" class="copy-btn text-[11px] px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 inline-flex items-center gap-1">
+                <i data-lucide="copy" class="w-3 h-3"></i> Copy
+              </button>
+            </div>
+            <code class="block text-[11px] font-mono text-gray-300 break-all">https://mcp.nseindia.in/bhavcopy/cm/mcp</code>
+            <p class="text-[11px] text-gray-400">End-of-day OHLCV across 3,500+ NSE stocks for post-3:30 PM tight-base and inside-bar scans.</p>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-sky-500/10 border border-sky-500/25 px-3.5 py-2.5 text-xs text-sky-200 space-y-1">
+          <div class="font-semibold">How to sync your daily evening scan to this mobile UI:</div>
+          <p class="text-sky-200/85">Run <code class="font-mono bg-gray-900/80 px-1.5 py-0.5 rounded text-emerald-300">python swing_scanner.py --watchlist watchlist.txt --csv</code> after 3:30 PM, then tap <strong>Import CSV</strong> above to load your real setups on your phone or laptop.</p>
+        </div>
+      </div>
+
+      <!-- Watchlist Manager (<= 100 Cap) -->
+      <div class="bg-[#111827] border border-gray-800 rounded-2xl p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Your Universe Watchlist</h2>
+            <p class="text-xs text-gray-400 mt-0.5">Rulebook cap: max 100 names across IPO, Flag, Sectoral Leaders &amp; EP</p>
+          </div>
+          <span id="watchlistCountBadge" class="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">15 / 100</span>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="newSymbolInput" type="text" placeholder="Add NSE symbols (e.g. ZOMATO, SUZLON, KAYNES)"
+            class="flex-1 bg-gray-900 border border-gray-700 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500" />
+          <button id="addSymbolBtn" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0">Add</button>
+        </div>
+
+        <div id="watchlistTags" class="flex flex-wrap gap-2"></div>
+
+        <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-800">
+          <button id="downloadWatchlistBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs font-semibold text-white">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Export watchlist.txt
+          </button>
+          <button id="copyCliBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs font-semibold text-emerald-300">
+            <i data-lucide="terminal" class="w-3.5 h-3.5"></i> Copy Scanner Command
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Sticky Mobile Bottom Navigation -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0D1322]/95 backdrop-blur border-t border-gray-800 px-2 py-2">
+    <div class="grid grid-cols-3 gap-1 max-w-md mx-auto">
+      <button data-tab="scanner" class="nav-btn-mobile flex flex-col items-center justify-center py-1.5 rounded-xl text-emerald-400 bg-emerald-500/10">
+        <i data-lucide="flame" class="w-5 h-5"></i>
+        <span class="text-[11px] font-semibold mt-0.5">Focus List</span>
+      </button>
+      <button data-tab="calculator" class="nav-btn-mobile flex flex-col items-center justify-center py-1.5 rounded-xl text-gray-400">
+        <i data-lucide="calculator" class="w-5 h-5"></i>
+        <span class="text-[11px] font-semibold mt-0.5">IB Calc</span>
+      </button>
+      <button data-tab="watchlist" class="nav-btn-mobile flex flex-col items-center justify-center py-1.5 rounded-xl text-gray-400">
+        <i data-lucide="list-checks" class="w-5 h-5"></i>
+        <span class="text-[11px] font-semibold mt-0.5">Watchlist</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-gray-900 border border-emerald-500/40 text-xs font-semibold text-emerald-300 shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+  <script>
+    // -----------------------------
+    // Initial Sample Focus List (matches swing_scanner.py CSV schema)
+    // -----------------------------
+    const DEMO_SCAN_DATA = [
+      {
+        symbol: "ATOMBERG", stage2_hh_hl: true, is_linear: true, linearity_r2: 0.72, above_10_21_ema: true, strong_volume: true, checklist_passed: 4, setup_type: "FRESH_IPO_IB", days_listed: 5, rs_vs_nifty_20d: 8.4, score: 100, close: 172.54,
+        inside_bar: true, vol_dryup: true, upper_half_close: true, close_pos_pct: 60.0,
+        range_10d_pct: 12.1, ema50_dist_pct: null, up_dn_vol_ratio: 2.45,
+        pivot_buy: 175.00, limit_cap: 175.90, stop_loss: 168.90, stop_pct: 3.49,
+        stop_fits_rule: true, qty: 114, be_trigger_2r: 187.20, target_50pct_3r: 193.30,
+        ema10: 172.40, ema20: 172.10, listing_day_high: 188.00, ldh_dist_pct: -8.2, ldh_breakout_pivot: 188.10, notes: "IB, Tight4d, Contracting, Day-5 IPO, VolDryUp, Buyers>Sellers"
+      },
+      {
+        symbol: "BEL", stage2_hh_hl: true, is_linear: true, linearity_r2: 0.84, above_10_21_ema: true, strong_volume: true, checklist_passed: 4, days_listed: 120, setup_type: "50EMA_TIGHT", rs_vs_nifty_20d: 11.6, score: 95, close: 311.40,
+        inside_bar: true, vol_dryup: true, upper_half_close: true, close_pos_pct: 84.0,
+        range_10d_pct: 6.4, ema50_dist_pct: 2.8, up_dn_vol_ratio: 1.54,
+        pivot_buy: 312.85, limit_cap: 314.45, stop_loss: 303.50, stop_pct: 2.99,
+        stop_fits_rule: true, qty: 63, be_trigger_2r: 331.55, target_50pct_3r: 340.90,
+        ema10: 308.20, ema20: 305.10, notes: "IB, Tight10d, VCP, Near50EMA, VolDryUp, Buyers>Sellers"
+      },
+      {
+        symbol: "CDSL", stage2_hh_hl: true, is_linear: true, linearity_r2: 0.79, above_10_21_ema: true, strong_volume: true, checklist_passed: 4, setup_type: "FLAG_TIGHT", rs_vs_nifty_20d: 14.2, score: 85, close: 1648.00,
+        inside_bar: true, vol_dryup: true, upper_half_close: true, close_pos_pct: 76.5,
+        range_10d_pct: 8.1, ema50_dist_pct: 7.4, up_dn_vol_ratio: 1.42,
+        pivot_buy: 1656.70, limit_cap: 1665.00, stop_loss: 1614.20, stop_pct: 2.57,
+        stop_fits_rule: true, qty: 12, be_trigger_2r: 1741.70, target_50pct_3r: 1784.20,
+        ema10: 1629.40, ema20: 1598.00, notes: "IB, Tight10d, VCP, VolDryUp, Buyers>Sellers"
+      },
+      {
+        symbol: "PREMIERENE", stage2_hh_hl: true, is_linear: true, linearity_r2: 0.75, above_10_21_ema: true, strong_volume: true, checklist_passed: 4, setup_type: "IPO_BASE", days_listed: 28, rs_vs_nifty_20d: 16.5, score: 90, close: 1184.50,
+        inside_bar: true, vol_dryup: true, upper_half_close: true, close_pos_pct: 71.2,
+        range_10d_pct: 9.2, ema50_dist_pct: null, up_dn_vol_ratio: 1.68,
+        pivot_buy: 1192.20, limit_cap: 1198.20, stop_loss: 1154.00, stop_pct: 3.20,
+        stop_fits_rule: true, qty: 16, be_trigger_2r: 1268.60, target_50pct_3r: 1306.80,
+        ema10: 1168.10, ema20: 1142.50, listing_day_high: 1210.00, ldh_dist_pct: -2.1, ldh_breakout_pivot: 1210.65, notes: "IB, Tight10d, IPO, VolDryUp, NearLDH(1210.65), Buyers>Sellers"
+      },
+      {
+        symbol: "DIXON", stage2_hh_hl: true, is_linear: true, linearity_r2: 0.71, above_10_21_ema: true, strong_volume: true, checklist_passed: 4, setup_type: "50EMA_TIGHT", rs_vs_nifty_20d: 7.8, score: 80, close: 14210.00,
+        inside_bar: true, vol_dryup: false, upper_half_close: true, close_pos_pct: 68.0,
+        range_10d_pct: 7.5, ema50_dist_pct: 4.1, up_dn_vol_ratio: 1.31,
+        pivot_buy: 14285.00, limit_cap: 14356.45, stop_loss: 13890.00, stop_pct: 2.77,
+        stop_fits_rule: true, qty: 1, be_trigger_2r: 15075.00, target_50pct_3r: 15470.00,
+        ema10: 14095.00, ema20: 13880.00, notes: "IB, Tight10d, Near50EMA, Buyers>Sellers"
+      },
+      {
+        symbol: "KPITTECH", stage2_hh_hl: true, is_linear: false, linearity_r2: 0.52, above_10_21_ema: true, strong_volume: true, checklist_passed: 3, setup_type: "50EMA_TIGHT", rs_vs_nifty_20d: 3.1, score: 65, close: 1492.00,
+        inside_bar: false, vol_dryup: true, upper_half_close: true, close_pos_pct: 64.0,
+        range_10d_pct: 6.9, ema50_dist_pct: 1.9, up_dn_vol_ratio: 1.22,
+        pivot_buy: 1502.50, limit_cap: 1510.05, stop_loss: 1456.00, stop_pct: 3.09,
+        stop_fits_rule: true, qty: 13, be_trigger_2r: 1595.50, target_50pct_3r: 1642.00,
+        ema10: 1479.00, ema20: 1468.50, notes: "Tight10d, VCP, Near50EMA, VolDryUp"
+      },
+      {
+        symbol: "TRENT", stage2_hh_hl: true, is_linear: false, linearity_r2: 0.48, above_10_21_ema: false, strong_volume: true, checklist_passed: 2, setup_type: "FLAG_TIGHT", rs_vs_nifty_20d: 5.9, score: 75, close: 6940.00,
+        inside_bar: true, vol_dryup: true, upper_half_close: false, close_pos_pct: 44.5,
+        range_10d_pct: 10.4, ema50_dist_pct: 6.2, up_dn_vol_ratio: 1.18,
+        pivot_buy: 7015.00, limit_cap: 7050.10, stop_loss: 6769.45, stop_pct: 4.10,
+        stop_fits_rule: false, qty: 2, be_trigger_2r: 7506.10, target_50pct_3r: 7751.65,
+        ema10: 6890.00, ema20: 6785.00, notes: "IB, Tight10d, VolDryUp, Bar range 4.1% > 3.5% cap"
+      }
+    ];
+
+    const DEFAULT_WATCHLIST = [
+      "TRENT", "DIXON", "BEL", "HAL", "CDSL",
+      "BSE", "MCX", "KPITTECH", "PERSISTENT", "COFORGE",
+      "POLYCAB", "CGPOWER", "CUMMINSIND", "SIEMENS", "ABB"
+    ];
+
+    const state = {
+      activeTab: "scanner",
+      rows: [...DEMO_SCAN_DATA],
+      isLiveCsv: false,
+      filter: "all",
+      search: "",
+      sort: "score",
+      totalCapital: 80000,
+      maxStopPct: 3.5,
+      expandedSymbol: null,
+      starred: {},
+      checks: {}, // symbol -> [bool, bool, bool, bool]
+      watchlist: [...DEFAULT_WATCHLIST],
+      regime: {
+        nifty50: true,
+        midcap150: true,
+        midsml400: true,
+      },
+    };
+
+    // Restore persisted watchlist & stars safely
+    try {
+      const savedWl = localStorage.getItem("nse_swing_watchlist");
+      if (savedWl) {
+        const parsed = JSON.parse(savedWl);
+        if (Array.isArray(parsed) && parsed.length > 0) state.watchlist = parsed.slice(0, 100);
+      }
+      const savedStars = localStorage.getItem("nse_swing_stars");
+      if (savedStars) state.starred = JSON.parse(savedStars) || {};
+    } catch (_) {}
+
+    function saveLocal() {
+      try {
+        localStorage.setItem("nse_swing_watchlist", JSON.stringify(state.watchlist));
+        localStorage.setItem("nse_swing_stars", JSON.stringify(state.starred));
+      } catch (_) {}
+    }
+
+    function roundTick(price, dir = "nearest") {
+      const tick = 0.05;
+      if (dir === "up") return Math.round(Math.ceil(price / tick) * tick * 100) / 100;
+      if (dir === "down") return Math.round(Math.floor(price / tick) * tick * 100) / 100;
+      return Math.round(Math.round(price / tick) * tick * 100) / 100;
+    }
+
+    function fmtInr(num) {
+      if (!isFinite(num)) return "₹0";
+      return "₹" + Number(num).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("opacity-0");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add("opacity-0"), 2200);
+    }
+
+    function copyText(text, label = "Copied") {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(`${label}: ${text}`)).catch(() => fallbackCopy(text, label));
+      } else {
+        fallbackCopy(text, label);
+      }
+    }
+
+    function fallbackCopy(text, label) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast(`${label}: ${text}`);
+      } catch (_) {
+        showToast("Copy not supported in this browser");
+      }
+      document.body.removeChild(ta);
+    }
+
+    // -----------------------------
+    // Tab Switching
+    // -----------------------------
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      const target = document.getElementById(`tab-${tabName}`);
+      if (target) target.classList.add("active");
+
+      document.querySelectorAll(".nav-btn").forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = `nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+          active ? "bg-emerald-500/20 text-emerald-300" : "text-gray-400 hover:text-white"
+        }`;
+      });
+      document.querySelectorAll(".nav-btn-mobile").forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = `nav-btn-mobile flex flex-col items-center justify-center py-1.5 rounded-xl ${
+          active ? "text-emerald-400 bg-emerald-500/10" : "text-gray-400"
+        }`;
+      });
+
+      if (tabName === "calculator") renderCalculator();
+      if (tabName === "watchlist") renderWatchlist();
+    }
+
+    // -----------------------------
+    // CSV Importer (swing_scanner.py --csv)
+    // -----------------------------
+    function parseCsvLine(line) {
+      const res = [];
+      let cur = "", inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          inQuotes = !inQuotes;
+        } else if (ch === ',' && !inQuotes) {
+          res.push(cur.trim());
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      res.push(cur.trim());
+      return res;
+    }
+
+    function handleCsvUpload(file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const text = String(e.target.result || "").trim();
+        const lines = text.split(/\r?\n/).filter(Boolean);
+        if (lines.length < 2) {
+          showToast("CSV appears empty");
+          return;
+        }
+        const headers = parseCsvLine(lines[0]).map(h => h.toLowerCase());
+        const parsed = [];
+        for (let i = 1; i < lines.length; i++) {
+          const vals = parseCsvLine(lines[i]);
+          const obj = {};
+          headers.forEach((h, idx) => { obj[h] = vals[idx] !== undefined ? vals[idx] : ""; });
+          if (!obj.symbol) continue;
+          const toBool = (v) => String(v).toLowerCase() === "true" || v === "1" || String(v).toLowerCase() === "yes";
+          const toNum = (v, fb = 0) => { const n = parseFloat(v); return isFinite(n) ? n : fb; };
+          parsed.push({
+            symbol: obj.symbol.toUpperCase(),
+            setup_type: obj.setup_type || "WATCH",
+            days_listed: Math.round(toNum(obj.days_listed, 60)),
+            score: Math.round(toNum(obj.score, 50)),
+            close: toNum(obj.close),
+            inside_bar: toBool(obj.inside_bar),
+            vol_dryup: toBool(obj.vol_dryup),
+            upper_half_close: toBool(obj.upper_half_close),
+            close_pos_pct: toNum(obj.close_pos_pct),
+            range_10d_pct: toNum(obj.range_10d_pct),
+            ema50_dist_pct: obj.ema50_dist_pct === "" ? null : toNum(obj.ema50_dist_pct, null),
+            up_dn_vol_ratio: toNum(obj.up_dn_vol_ratio, 1.0),
+            pivot_buy: toNum(obj.pivot_buy),
+            limit_cap: toNum(obj.limit_cap),
+            stop_loss: toNum(obj.stop_loss),
+            stop_pct: toNum(obj.stop_pct),
+            stop_fits_rule: toBool(obj.stop_fits_rule),
+            qty: Math.max(1, Math.round(toNum(obj.qty, 1))),
+            be_trigger_2r: toNum(obj.be_trigger_2r),
+            target_50pct_3r: toNum(obj.target_50pct_3r),
+            ema10: toNum(obj.ema10),
+            ema20: toNum(obj.ema21 || obj.ema20),
+            stage2_hh_hl: obj.stage2_hh_hl !== undefined ? toBool(obj.stage2_hh_hl) : true,
+            is_linear: obj.is_linear !== undefined ? toBool(obj.is_linear) : true,
+            linearity_r2: toNum(obj.linearity_r2, 0.7),
+            above_10_21_ema: obj.above_10_21_ema !== undefined ? toBool(obj.above_10_21_ema) : true,
+            strong_volume: obj.strong_volume !== undefined ? toBool(obj.strong_volume) : true,
+            checklist_passed: Math.round(toNum(obj.checklist_passed, 4)),
+            listing_day_high: obj.listing_day_high ? toNum(obj.listing_day_high, null) : null,
+            ldh_dist_pct: obj.ldh_dist_pct !== undefined && obj.ldh_dist_pct !== "" ? toNum(obj.ldh_dist_pct, null) : null,
+            ldh_breakout_pivot: obj.ldh_breakout_pivot ? toNum(obj.ldh_breakout_pivot, null) : null,
+            rs_vs_nifty_20d: obj.rs_vs_nifty_20d !== undefined && obj.rs_vs_nifty_20d !== "" ? toNum(obj.rs_vs_nifty_20d, null) : null,
+            notes: obj.notes || ""
+          });
+        }
+        if (parsed.length === 0) {
+          showToast("No valid rows found in CSV");
+          return;
+        }
+        state.rows = parsed;
+        state.isLiveCsv = true;
+        const badge = document.getElementById("dataSourceBadge");
+        badge.textContent = `CSV Loaded (${parsed.length})`;
+        badge.className = "text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0";
+        renderScanner();
+        showToast(`Loaded ${parsed.length} stocks from ${file.name}`);
+      };
+      reader.readAsText(file);
+    }
+
+    // -----------------------------
+    // Render Scanner Focus List
+    // -----------------------------
+    function getRegimeInfo() {
+      const { nifty50, midcap150, midsml400 } = state.regime;
+      const count = [nifty50, midcap150, midsml400].filter(Boolean).length;
+      if (count === 3) {
+        return { mult: 1.0, label: "STRONG · 100% Size (4 Slots)", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" };
+      }
+      if (count === 0) {
+        return { mult: 0.25, label: "WEAK / RISK-OFF · 25% or Cash", cls: "bg-rose-500/15 text-rose-300 border-rose-500/30" };
+      }
+      if (!midsml400) {
+        return { mult: 0.5, label: "CAUTIOUS (MidSml 400 < 20EMA) · 50% Size", cls: "bg-amber-500/15 text-amber-300 border-amber-500/30" };
+      }
+      return { mult: 0.5, label: "MIXED · 50% Size (Max 2 Slots)", cls: "bg-amber-500/15 text-amber-300 border-amber-500/30" };
+    }
+
+    function renderRegime() {
+      const info = getRegimeInfo();
+      const badge = document.getElementById("regimeVerdictBadge");
+      badge.textContent = info.label;
+      badge.className = `text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${info.cls}`;
+
+      const items = [
+        ["nifty50", "Nifty 50"],
+        ["midcap150", "Nifty Midcap 150"],
+        ["midsml400", "Nifty MidSmallcap 400"],
+      ];
+      document.getElementById("regimePills").innerHTML = items.map(([key, name]) => {
+        const up = state.regime[key];
+        return `
+          <button data-regime-key="${key}" class="regime-btn flex items-center justify-between px-3 py-2 rounded-xl border text-left transition ${
+            up
+              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+              : "bg-rose-500/10 border-rose-500/30 text-rose-200"
+          }">
+            <span class="text-xs font-semibold">${name}</span>
+            <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md ${
+              up ? "bg-emerald-500/20 text-emerald-300" : "bg-rose-500/20 text-rose-300"
+            }">${up ? "ABOVE 20 EMA" : "BELOW 20 EMA"}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function renderTopMetrics() {
+      renderRegime();
+      const info = getRegimeInfo();
+      const perTrade = Math.max(1000, Math.round((state.totalCapital / 4) * info.mult));
+      document.getElementById("perTradeDisplay").textContent = "₹" + perTrade.toLocaleString("en-IN");
+      const starCount = Object.values(state.starred).filter(Boolean).length;
+      const starEl = document.getElementById("starredCountDisplay");
+      starEl.textContent = starCount;
+      starEl.className = `text-base font-bold font-mono ${starCount > 8 ? "text-amber-400" : "text-white"}`;
+    }
+
+    function renderScanner() {
+      renderTopMetrics();
+      const perTrade = Math.max(1000, (state.totalCapital / 4) * getRegimeInfo().mult);
+      const q = state.search.trim().toLowerCase();
+
+      let list = state.rows.filter(r => {
+        if (q && !r.symbol.toLowerCase().includes(q) && !r.setup_type.toLowerCase().includes(q) && !r.notes.toLowerCase().includes(q)) {
+          return false;
+        }
+        if (state.filter === "inside_bar") return r.inside_bar;
+        if (state.filter === "fits_sl") return r.stop_pct <= state.maxStopPct;
+        if (state.filter === "vol_dryup") return r.vol_dryup;
+        if (state.filter === "rs_strong") return r.rs_vs_nifty_20d !== null && r.rs_vs_nifty_20d >= 5.0;
+        if (state.filter === "check4") return (r.checklist_passed ?? 0) === 4;
+        if (state.filter === "fresh_ipo") return r.setup_type === "FRESH_IPO_IB" || r.setup_type === "FRESH_IPO" || (r.days_listed && r.days_listed <= 20);
+        if (state.filter === "ipo") return r.setup_type === "IPO_BASE" || r.setup_type === "FRESH_IPO_IB" || r.setup_type === "FRESH_IPO";
+        if (state.filter === "ema50") return r.setup_type === "50EMA_TIGHT";
+        if (state.filter === "starred") return Boolean(state.starred[r.symbol]);
+        return true;
+      });
+
+      list.sort((a, b) => {
+        if (state.sort === "stop_asc") return a.stop_pct - b.stop_pct;
+        if (state.sort === "rs_desc") return (b.rs_vs_nifty_20d ?? -999) - (a.rs_vs_nifty_20d ?? -999);
+                if (state.sort === "vol_desc") return b.up_dn_vol_ratio - a.up_dn_vol_ratio;
+        if (state.sort === "starred") {
+          const sa = state.starred[a.symbol] ? 1 : 0;
+          const sb = state.starred[b.symbol] ? 1 : 0;
+          return (sb - sa) || (b.score - a.score);
+        }
+        return (b.score - a.score) || (a.stop_pct - b.stop_pct);
+      });
+
+      const container = document.getElementById("scannerCards");
+      const empty = document.getElementById("emptyState");
+
+      if (list.length === 0) {
+        container.innerHTML = "";
+        empty.classList.remove("hidden");
+        return;
+      }
+      empty.classList.add("hidden");
+
+      const checkLabels = [
+        "1. Stage 2 (Higher Highs & Higher Lows)",
+        "2. Linear price action (smooth, low chop)",
+        "3. Above 10 & 21 EMA (respecting pullbacks)",
+        "4. Strong volumes (buyers supporting levels)"
+      ];
+
+      container.innerHTML = list.map(r => {
+        const dynamicQty = Math.max(1, Math.floor(perTrade / Math.max(r.pivot_buy, 0.05)));
+        const fitsSl = r.stop_pct <= state.maxStopPct;
+        const isStarred = Boolean(state.starred[r.symbol]);
+        const isExpanded = state.expandedSymbol === r.symbol;
+        const checks = state.checks[r.symbol] || [Boolean(r.stage2_hh_hl), Boolean(r.is_linear), Boolean(r.above_10_21_ema), Boolean(r.strong_volume)];
+        const checkedCount = checks.filter(Boolean).length;
+        const beStopPrice = roundTick(r.pivot_buy * 1.006, "up");
+        const scoreColor = r.score >= 85 ? "text-emerald-300 bg-emerald-500/15 border-emerald-500/30"
+          : r.score >= 70 ? "text-sky-300 bg-sky-500/15 border-sky-500/30"
+          : "text-amber-300 bg-amber-500/15 border-amber-500/30";
+
+        return `
+          <article class="bg-[#111827] border ${isExpanded ? "border-emerald-500/50" : "border-gray-800"} rounded-2xl overflow-hidden transition-colors">
+            <!-- Card Summary Header -->
+            <div class="p-3.5 sm:p-4">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <button data-star="${r.symbol}" class="star-btn p-1.5 rounded-lg ${isStarred ? "bg-amber-500/20 text-amber-300" : "bg-gray-900 text-gray-500 hover:text-gray-300"} transition" title="Add to 5-8 Focus List">
+                    <i data-lucide="star" class="w-4 h-4 ${isStarred ? "fill-amber-300" : ""}"></i>
+                  </button>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-base font-bold font-mono text-white">${r.symbol}</span>
+                      <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-gray-800 text-gray-300">${r.setup_type}</span>
+                      ${(r.days_listed && r.days_listed <= 20) ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/30">DAY-${r.days_listed} IPO</span>` : ''}
+                      ${r.inside_bar ? '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">INSIDE BAR</span>' : ''}
+                      ${r.vol_dryup ? '<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300">VOL DRY-UP</span>' : ''}
+                      ${r.listing_day_high ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">LDH ₹${r.listing_day_high.toFixed(0)} (${r.ldh_dist_pct > 0 ? "+" : ""}${r.ldh_dist_pct}%)</span>` : ''}
+                    </div>
+                    <div class="text-[11px] text-gray-400 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                      <span>Close: <strong class="font-mono text-gray-200">₹${r.close.toFixed(2)}</strong></span>
+                      <span>10d Range: <strong class="font-mono text-gray-200">${r.range_10d_pct}%</strong></span>
+                      <span>Up/Dn Vol: <strong class="font-mono ${r.up_dn_vol_ratio >= 1.15 ? "text-emerald-400" : "text-gray-300"}">${r.up_dn_vol_ratio}×</strong></span>
+                      ${r.rs_vs_nifty_20d !== null && r.rs_vs_nifty_20d !== undefined ? `<span>RS vs Nifty: <strong class="font-mono ${r.rs_vs_nifty_20d >= 5 ? "text-emerald-400" : r.rs_vs_nifty_20d < 0 ? "text-rose-400" : "text-gray-300"}">${r.rs_vs_nifty_20d >= 0 ? "+" : ""}${r.rs_vs_nifty_20d}%</strong></span>` : ""}
+                    </div>
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  <div class="inline-flex items-center px-2.5 py-1 rounded-xl border text-xs font-bold font-mono ${scoreColor}">
+                    ${r.score}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick Order Strip -->
+              <div class="mt-3 grid grid-cols-4 gap-2 bg-gray-900/80 border border-gray-800/80 rounded-xl p-2.5 text-center">
+                <div>
+                  <div class="text-[10px] text-gray-400">PIVOT BUY</div>
+                  <div class="text-xs sm:text-sm font-bold font-mono text-emerald-400 mt-0.5">₹${r.pivot_buy.toFixed(2)}</div>
+                </div>
+                <div>
+                  <div class="text-[10px] text-gray-400">STOP LOSS</div>
+                  <div class="text-xs sm:text-sm font-bold font-mono ${fitsSl ? "text-rose-400" : "text-amber-300"} mt-0.5">₹${r.stop_loss.toFixed(2)}</div>
+                </div>
+                <div>
+                  <div class="text-[10px] text-gray-400">STOP %</div>
+                  <div class="text-xs sm:text-sm font-bold font-mono ${fitsSl ? "text-gray-100" : "text-amber-300"} mt-0.5">${r.stop_pct.toFixed(1)}%</div>
+                </div>
+                <div>
+                  <div class="text-[10px] text-gray-400">QTY</div>
+                  <div class="text-xs sm:text-sm font-bold font-mono text-white mt-0.5">${dynamicQty}</div>
+                </div>
+              </div>
+
+              <!-- Expand Action Row -->
+              <div class="mt-2.5 flex items-center justify-between gap-2">
+                <span class="text-[11px] text-gray-400 truncate">${checkedCount > 0 ? `Checklist: ${checkedCount}/4 passed${r.linearity_r2 ? ` · R² ${r.linearity_r2}` : ""}` : r.notes}</span>
+                <button data-expand="${r.symbol}" class="expand-btn shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300 py-1 px-2 rounded-lg bg-emerald-500/10">
+                  <span>${isExpanded ? "Hide Ticket" : "FYERS Ticket"}</span>
+                  <i data-lucide="${isExpanded ? "chevron-up" : "chevron-down"}" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Expanded FYERS Automate Ticket + 10-Sec Check -->
+            ${isExpanded ? `
+              <div class="border-t border-gray-800 bg-[#0D1322] p-3.5 sm:p-4 space-y-3.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-white uppercase tracking-wide">FYERS Automate Order Levels (After 9:25 AM)</span>
+                  <button data-copy="SYMBOL: ${r.symbol} | PIVOT: ${r.pivot_buy.toFixed(2)} | LIMIT: ${r.limit_cap.toFixed(2)} | SL: ${r.stop_loss.toFixed(2)} | QTY: ${dynamicQty} | 2R_BE: ${r.be_trigger_2r.toFixed(2)} | 3R_50%: ${r.target_50pct_3r.toFixed(2)}"
+                    class="copy-btn text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1">
+                    <i data-lucide="copy" class="w-3 h-3"></i> Copy All
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  ${[
+                    ["Buy Trigger (Pivot)", r.pivot_buy.toFixed(2), "text-emerald-400"],
+                    ["Limit Cap (+0.5%)", r.limit_cap.toFixed(2), "text-emerald-300"],
+                    ["Initial Stop-Loss", r.stop_loss.toFixed(2), "text-rose-400"],
+                    ["+2R Move SL to BE", `${r.be_trigger_2r.toFixed(2)} (SL→${beStopPrice.toFixed(2)})`, "text-sky-300"],
+                    ["+3R Book 50% Target", r.target_50pct_3r.toFixed(2), "text-amber-300"],
+                    ["Trail 50% (10 / 21 EMA)", `${r.ema10.toFixed(1)} / ${r.ema20.toFixed(1)}`, "text-gray-200"],
+                    ...(r.ldh_breakout_pivot ? [["Listing Day High Pivot", r.ldh_breakout_pivot.toFixed(2), "text-purple-300"]] : [])
+                  ].map(([lbl, val, cls]) => `
+                    <button data-copy="${val.split(' ')[0]}" class="copy-btn text-left bg-gray-900/90 hover:bg-gray-800 border border-gray-800 rounded-xl p-2.5 transition">
+                      <div class="text-[10px] text-gray-400">${lbl}</div>
+                      <div class="text-xs font-bold font-mono ${cls} mt-0.5 truncate">₹${val}</div>
+                    </button>
+                  `).join("")}
+                </div>
+
+                <!-- 10-Second 20-Candle Discretionary Checklist -->
+                <div class="bg-gray-900/70 border border-gray-800 rounded-xl p-3 space-y-2">
+                  <div class="text-[11px] font-semibold text-gray-300">4-Point Clean Structure Checklist (Auto-Scored · Tap to Override)</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    ${checkLabels.map((lbl, idx) => `
+                      <label class="flex items-center gap-2 cursor-pointer text-xs text-gray-300 select-none">
+                        <input type="checkbox" data-check-sym="${r.symbol}" data-check-idx="${idx}" ${checks[idx] ? "checked" : ""}
+                          class="candle-check w-4 h-4 rounded accent-emerald-500 bg-gray-800 border-gray-700" />
+                        <span>${lbl}</span>
+                      </label>
+                    `).join("")}
+                  </div>
+                </div>
+              </div>
+            ` : ""}
+          </article>
+        `;
+      }).join("");
+
+      lucide.createIcons();
+    }
+
+    // -----------------------------
+    // Tab 2: Inside Bar Calculator + Chart.js
+    // -----------------------------
+    let calcChartInstance = null;
+
+    function renderCalculator() {
+      const sym = (document.getElementById("calcSymbol").value || "STOCK").trim().toUpperCase();
+      const ibHigh = parseFloat(document.getElementById("calcIbHigh").value) || 0;
+      const ibLow = parseFloat(document.getElementById("calcIbLow").value) || 0;
+      const conv = parseFloat(document.getElementById("calcConviction").value) || 1;
+      const basePerTrade = Math.max(1000, (state.totalCapital / 4) * getRegimeInfo().mult);
+      const tradeCap = basePerTrade * conv;
+
+      // Update conviction dropdown labels to reflect current totalCapital
+      const sel = document.getElementById("calcConviction");
+      sel.options[0].text = `0.5× Starter (₹${Math.round(basePerTrade * 0.5).toLocaleString("en-IN")})`;
+      sel.options[1].text = `1.0× Standard (₹${Math.round(basePerTrade).toLocaleString("en-IN")})`;
+      sel.options[2].text = `1.5× High Conviction (₹${Math.round(basePerTrade * 1.5).toLocaleString("en-IN")})`;
+
+      if (ibHigh <= 0 || ibLow <= 0 || ibHigh <= ibLow) {
+        document.getElementById("calcOutputGrid").innerHTML =
+          `<div class="col-span-full text-xs text-amber-300 p-3 bg-amber-500/10 rounded-xl">Enter a valid Inside Bar High greater than Inside Bar Low.</div>`;
+        return;
+      }
+
+      const pivot = roundTick(ibHigh * 1.001, "up");
+      const limitCap = roundTick(pivot * 1.005, "up");
+      const naturalSl = roundTick(ibLow * 0.999, "down");
+      const stopPct = ((pivot - naturalSl) / pivot) * 100;
+      const effectiveSl = stopPct > state.maxStopPct ? roundTick(pivot * (1 - state.maxStopPct / 100), "down") : naturalSl;
+      const riskPerShare = Math.max(pivot - effectiveSl, 0.05);
+      const qty = Math.max(1, Math.floor(tradeCap / pivot));
+      const actualCapital = qty * pivot;
+      const riskInr = qty * riskPerShare;
+      const be2r = roundTick(pivot + 2 * riskPerShare, "up");
+      const beStop = roundTick(pivot * 1.006, "up");
+      const target3r = roundTick(pivot + 3 * riskPerShare, "up");
+      const runner5r = roundTick(pivot + 5 * riskPerShare, "up");
+
+      // Approximate FYERS round-trip delivery charges (~₹40 brokerage + 0.2% STT + ₹14.75 DP + stamp/exchange/GST)
+      const estCost = Math.round(40 + actualCapital * 0.002 + 14.75 + actualCapital * 0.0005);
+      const netStopLoss = -(riskInr + estCost);
+      const halfQty = Math.max(1, Math.floor(qty / 2));
+      const remQty = Math.max(0, qty - halfQty);
+      const profitAt3r50Pct = (halfQty * 3 * riskPerShare) - estCost;
+      const profitIf5rRunner = (halfQty * 3 * riskPerShare) + (remQty * 5 * riskPerShare) - (estCost + 35);
+
+      const warnEl = document.getElementById("calcStopWarning");
+      if (stopPct > state.maxStopPct) {
+        warnEl.classList.remove("hidden");
+        document.getElementById("calcStopWarningText").textContent =
+          `Inside bar range is ${stopPct.toFixed(2)}% (exceeds your ${state.maxStopPct}% rule). Stop-loss below is capped at ${state.maxStopPct}%, or wait for a tighter bar.`;
+      } else {
+        warnEl.classList.add("hidden");
+      }
+
+      document.getElementById("calcCostPct").textContent = `Est. charges: ₹${estCost} (${((estCost / Math.max(actualCapital, 1)) * 100).toFixed(2)}%)`;
+
+      const items = [
+        ["Buy Pivot (After 9:25 AM)", `₹${pivot.toFixed(2)}`, "text-emerald-400", pivot.toFixed(2)],
+        ["Max Limit Buy (+0.5%)", `₹${limitCap.toFixed(2)}`, "text-emerald-300", limitCap.toFixed(2)],
+        ["Stop-Loss", `₹${effectiveSl.toFixed(2)} (${Math.min(stopPct, state.maxStopPct).toFixed(2)}%)`, "text-rose-400", effectiveSl.toFixed(2)],
+        ["Position Size", `${qty} sh · ₹${Math.round(actualCapital).toLocaleString("en-IN")}`, "text-white", String(qty)],
+        ["+2R Move SL to BE", `₹${be2r.toFixed(2)} → SL ₹${beStop.toFixed(2)}`, "text-sky-300", be2r.toFixed(2)],
+        ["+3R Book 50% (" + halfQty + " sh)", `₹${target3r.toFixed(2)}`, "text-amber-300", target3r.toFixed(2)],
+      ];
+
+      document.getElementById("calcOutputGrid").innerHTML = items.map(([lbl, val, cls, raw]) => `
+        <button data-copy="${raw}" class="copy-btn text-left bg-gray-900/90 hover:bg-gray-800 border border-gray-800 rounded-xl p-3 transition">
+          <div class="text-[10px] text-gray-400">${lbl}</div>
+          <div class="text-xs sm:text-sm font-bold font-mono ${cls} mt-1">${val}</div>
+        </button>
+      `).join("");
+
+      // Update Chart.js payoff chart
+      const ctx = document.getElementById("calcChart").getContext("2d");
+      if (calcChartInstance) calcChartInstance.destroy();
+      calcChartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: ["1R Stop Hit", "50% at +3R (Rest BE)", "50% +3R & 50% +5R"],
+          datasets: [{
+            label: `${sym} Net P&L (₹)`,
+            data: [Math.round(netStopLoss), Math.round(profitAt3r50Pct), Math.round(profitIf5rRunner)],
+            backgroundColor: ["rgba(244,63,94,0.75)", "rgba(56,189,248,0.75)", "rgba(16,185,129,0.85)"],
+            borderColor: ["#F43F5E", "#38BDF8", "#10B981"],
+            borderWidth: 1,
+            borderRadius: 8,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (c) => `Net P&L: ₹${Number(c.raw).toLocaleString("en-IN")}`
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: "#9CA3AF", font: { size: 11 } }, grid: { display: false } },
+            y: {
+              ticks: {
+                color: "#9CA3AF",
+                font: { size: 11 },
+                callback: (v) => "₹" + v
+              },
+              grid: { color: "rgba(31,41,55,0.7)" }
+            }
+          }
+        }
+      });
+    }
+
+    // -----------------------------
+    // Tab 3: Watchlist Manager
+    // -----------------------------
+    function renderWatchlist() {
+      const badge = document.getElementById("watchlistCountBadge");
+      badge.textContent = `${state.watchlist.length} / 100`;
+      badge.className = `text-xs font-mono font-bold px-2.5 py-1 rounded-lg border ${
+        state.watchlist.length >= 100
+          ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+          : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+      }`;
+
+      document.getElementById("watchlistTags").innerHTML = state.watchlist.map(sym => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gray-900 border border-gray-800 text-xs font-mono text-gray-200">
+          ${sym}
+          <button data-remove-sym="${sym}" class="remove-sym-btn text-gray-500 hover:text-rose-400" aria-label="Remove ${sym}">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </span>
+      `).join("");
+
+      lucide.createIcons();
+    }
+
+    function addSymbolsFromInput() {
+      const input = document.getElementById("newSymbolInput");
+      const parts = input.value.split(/[\s,]+/).map(s => s.trim().toUpperCase().replace(".NS", "")).filter(Boolean);
+      if (parts.length === 0) return;
+      let added = 0;
+      for (const sym of parts) {
+        if (state.watchlist.length >= 100) {
+          showToast("Rulebook cap reached: max 100 symbols");
+          break;
+        }
+        if (!state.watchlist.includes(sym)) {
+          state.watchlist.push(sym);
+          added++;
+        }
+      }
+      input.value = "";
+      saveLocal();
+      renderWatchlist();
+      if (added > 0) showToast(`Added ${added} symbol${added > 1 ? "s" : ""} to watchlist`);
+    }
+
+    // -----------------------------
+    // Event Listeners
+    // -----------------------------
+    document.querySelectorAll(".nav-btn, .nav-btn-mobile").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById("csvFileInput").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleCsvUpload(file);
+      e.target.value = "";
+    });
+
+    document.getElementById("totalCapitalInput").addEventListener("input", (e) => {
+      const val = parseFloat(e.target.value);
+      if (isFinite(val) && val >= 4000) {
+        state.totalCapital = val;
+        renderScanner();
+        if (state.activeTab === "calculator") renderCalculator();
+      }
+    });
+
+    document.getElementById("maxStopInput").addEventListener("input", (e) => {
+      const val = parseFloat(e.target.value);
+      if (isFinite(val) && val >= 1 && val <= 15) {
+        state.maxStopPct = val;
+        renderScanner();
+        if (state.activeTab === "calculator") renderCalculator();
+      }
+    });
+
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      state.search = e.target.value;
+      renderScanner();
+    });
+
+    document.getElementById("sortSelect").addEventListener("change", (e) => {
+      state.sort = e.target.value;
+      renderScanner();
+    });
+
+    document.getElementById("filterChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".filter-chip");
+      if (!btn) return;
+      state.filter = btn.dataset.filter;
+      document.querySelectorAll(".filter-chip").forEach(c => {
+        const active = c.dataset.filter === state.filter;
+        c.className = `filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+          active
+            ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+            : "bg-[#111827] text-gray-300 border-gray-800 hover:border-gray-700"
+        }`;
+      });
+      renderScanner();
+    });
+
+    // Event delegation for dynamic cards, copy buttons, checkboxes, watchlist removal
+    document.addEventListener("click", (e) => {
+      const regBtn = e.target.closest(".regime-btn");
+      if (regBtn) {
+        const key = regBtn.dataset.regimeKey;
+        state.regime[key] = !state.regime[key];
+        renderScanner();
+        if (state.activeTab === "calculator") renderCalculator();
+        return;
+      }
+
+      const starBtn = e.target.closest(".star-btn");
+      if (starBtn) {
+        const sym = starBtn.dataset.star;
+        state.starred[sym] = !state.starred[sym];
+        saveLocal();
+        renderScanner();
+        return;
+      }
+
+      const expandBtn = e.target.closest(".expand-btn");
+      if (expandBtn) {
+        const sym = expandBtn.dataset.expand;
+        state.expandedSymbol = state.expandedSymbol === sym ? null : sym;
+        renderScanner();
+        return;
+      }
+
+      const copyBtn = e.target.closest(".copy-btn");
+      if (copyBtn) {
+        copyText(copyBtn.dataset.copy, "Copied");
+        return;
+      }
+
+      const remBtn = e.target.closest(".remove-sym-btn");
+      if (remBtn) {
+        const sym = remBtn.dataset.removeSym;
+        state.watchlist = state.watchlist.filter(s => s !== sym);
+        saveLocal();
+        renderWatchlist();
+        showToast(`Removed ${sym}`);
+      }
+    });
+
+    document.addEventListener("change", (e) => {
+      if (e.target.classList.contains("candle-check")) {
+        const sym = e.target.dataset.checkSym;
+        const idx = parseInt(e.target.dataset.checkIdx, 10);
+        if (!state.checks[sym]) state.checks[sym] = [false, false, false, false];
+        state.checks[sym][idx] = e.target.checked;
+        renderScanner();
+      }
+    });
+
+    ["calcSymbol", "calcIbHigh", "calcIbLow", "calcConviction"].forEach(id => {
+      document.getElementById(id).addEventListener("input", renderCalculator);
+      document.getElementById(id).addEventListener("change", renderCalculator);
+    });
+
+    document.getElementById("addSymbolBtn").addEventListener("click", addSymbolsFromInput);
+    document.getElementById("newSymbolInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") addSymbolsFromInput();
+    });
+
+    document.getElementById("downloadWatchlistBtn").addEventListener("click", () => {
+      const blob = new Blob([state.watchlist.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "watchlist.txt";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("Downloaded watchlist.txt");
+    });
+
+    document.getElementById("copyCliBtn").addEventListener("click", () => {
+      const perTrade = Math.round(state.totalCapital / 4);
+      const cmd = `python swing_scanner.py --watchlist watchlist.txt --capital ${perTrade} --max-stop ${state.maxStopPct} --csv`;
+      copyText(cmd, "Command copied");
+    });
+
+
+    // Auto-load latest_scan.csv & latest_regime.json when hosted on GitHub Pages / HTTPS
+    (async function autoLoadHostedScan() {
+      if (window.location.protocol !== "https:" && window.location.protocol !== "http:") return;
+      try {
+        const regRes = await fetch("latest_regime.json?t=" + Date.now());
+        if (regRes.ok) {
+          const reg = await regRes.json();
+          if (typeof reg.nifty50 === "boolean") state.regime.nifty50 = reg.nifty50;
+          if (typeof reg.midcap150 === "boolean") state.regime.midcap150 = reg.midcap150;
+          if (typeof reg.midsml400 === "boolean") state.regime.midsml400 = reg.midsml400;
+        }
+      } catch (_) {}
+      try {
+        const csvRes = await fetch("latest_scan.csv?t=" + Date.now());
+        if (csvRes.ok) {
+          const csvText = await csvRes.text();
+          if (csvText && csvText.includes("symbol")) {
+            const blob = new Blob([csvText], { type: "text/csv" });
+            handleCsvUpload(new File([blob], "latest_scan.csv"));
+          }
+        }
+      } catch (_) {}
+    })();
+
+    // Initial render
+    renderScanner();
+    renderWatchlist();
+    lucide.createIcons();
+  </script>
+</body>
+</html>

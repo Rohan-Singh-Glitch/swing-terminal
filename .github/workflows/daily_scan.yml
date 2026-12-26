@@ -1,0 +1,33 @@
+name: Daily NSE Swing Scan (Bhavcopy)
+on:
+  schedule:
+    - cron: "15 13 * * 1-5" # 6:45 PM IST, Mon-Fri (after NSE publishes UDiFF Bhavcopy)
+  workflow_dispatch:        # Manual trigger anytime from GitHub Mobile App
+
+permissions:
+  contents: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore Bhavcopy cache
+        uses: actions/cache@v4
+        with:
+          path: bhavcopy_cache
+          key: nse-bhavcopy-${{ runner.os }}
+      - name: Install dependencies
+        run: pip install yfinance pandas numpy
+      - name: Run Evening Swing Scanner
+        run: python swing_scanner.py --watchlist watchlist.txt --capital 20000 --source auto --write-latest
+      - name: Commit updated scan for GitHub Pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add latest_scan.csv latest_regime.json
+          git diff --staged --quiet || git commit -m "Update daily NSE scan"
+          git push

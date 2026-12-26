@@ -1,0 +1,13 @@
+# Add up to 100 NSE symbols (one per line) — IPO bases, flags, sectoral leaders, EPs
+TRENT
+DIXON
+BEL
+HAL
+CDSL
+BSE
+MCX
+KPITTECH
+PERSISTENT
+COFORGE
+POLYCAB
+CGPOWER
