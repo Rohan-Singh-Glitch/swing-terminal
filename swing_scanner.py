@@ -485,7 +485,7 @@ def parse_udiff_bhavcopy_bytes(raw_bytes: bytes, symbols_set: set[str]) -> pd.Da
 
 
 def fetch_nse_bhavcopy_data(
-    symbols: List[str],
+    symbols: Optional[List[str]],
     trading_days: int = 65,
     cache_dir: Path = Path("bhavcopy_cache"),
 ) -> dict[str, pd.DataFrame]:
@@ -494,7 +494,7 @@ def fetch_nse_bhavcopy_data(
     Note: Raw Bhavcopy prices are unadjusted for historical splits/bonuses.
     """
     cache_dir.mkdir(parents=True, exist_ok=True)
-    symbols_set = set(symbols)
+    symbols_set = set(symbols) if symbols else set()
     frames: List[pd.DataFrame] = []
     found_days = 0
     cursor = datetime.now()
@@ -546,6 +546,76 @@ def fetch_nse_bhavcopy_data(
         g = grp.sort_values("Date").drop_duplicates(subset=["Date"], keep="last").set_index("Date")
         out[str(sym)] = g[["Open", "High", "Low", "Close", "Volume"]].copy()
     return out
+
+
+def discover_universe(
+    all_data: dict[str, pd.DataFrame],
+    manual_symbols: List[str],
+    max_total: int = MAX_WATCHLIST_SIZE,
+    min_ipo_turnover_cr: float = 5.0,
+    min_leader_turnover_cr: float = 10.0,
+) -> tuple[List[str], dict[str, int]]:
+    """
+    Build a <=100-stock universe directly from NSE Bhavcopy:
+      1. Manual watchlist.txt symbols (always kept first)
+      2. All liquid Fresh IPOs (3 to 55 trading days, avg daily turnover >= ₹5 Cr)
+      3. Strongest 20-day momentum leaders above 21 & 50 EMA (turnover >= ₹10 Cr)
+    """
+    selected: List[str] = []
+    seen: set[str] = set()
+    counts = {"manual": 0, "fresh_ipo": 0, "leaders": 0}
+
+    # 1. Keep manual watchlist pins first
+    for sym in manual_symbols:
+        if sym in all_data and sym not in seen and len(selected) < max_total:
+            selected.append(sym)
+            seen.add(sym)
+            counts["manual"] += 1
+
+    # 2. Auto-discover all liquid Fresh IPOs (3 to 55 trading days in Bhavcopy)
+    ipo_candidates: List[tuple[float, str]] = []
+    leader_candidates: List[tuple[float, str]] = []
+
+    for sym, df in all_data.items():
+        if sym in seen or df is None or len(df) < MIN_CANDLES_REQUIRED:
+            continue
+        days = len(df)
+        close = df["Close"]
+        vol = df["Volume"]
+        avg_turnover_cr = float((close * vol).tail(min(20, days)).mean()) / 1e7
+
+        if days < IPO_BASE_MAX_DAYS:
+            if avg_turnover_cr >= min_ipo_turnover_cr:
+                ipo_candidates.append((avg_turnover_cr, sym))
+        else:
+            if avg_turnover_cr < min_leader_turnover_cr or days < 50:
+                continue
+            cur = float(close.iloc[-1])
+            ema21 = float(close.ewm(span=21, adjust=False).mean().iloc[-1])
+            ema50 = float(close.ewm(span=50, adjust=False).mean().iloc[-1])
+            if cur >= ema21 and cur >= ema50:
+                ret20 = ((cur / float(close.iloc[-21])) - 1.0) * 100.0
+                leader_candidates.append((ret20, sym))
+
+    # Add highest-liquidity Fresh IPOs first
+    ipo_candidates.sort(reverse=True)
+    for _, sym in ipo_candidates:
+        if len(selected) >= max_total:
+            break
+        selected.append(sym)
+        seen.add(sym)
+        counts["fresh_ipo"] += 1
+
+    # Fill remaining slots up to max_total with strongest 20-day leaders
+    leader_candidates.sort(reverse=True)
+    for _, sym in leader_candidates:
+        if len(selected) >= max_total:
+            break
+        selected.append(sym)
+        seen.add(sym)
+        counts["leaders"] += 1
+
+    return selected, counts
 
 
 def fetch_daily_data(symbols: List[str], period: str = "6mo") -> dict[str, pd.DataFrame]:
@@ -791,6 +861,7 @@ def main() -> int:
     parser.add_argument("--csv", action="store_true", help="Export results to focus_list_YYYY-MM-DD.csv and latest_scan.csv")
     parser.add_argument("--write-latest", action="store_true", help="Also write latest_scan.csv and latest_regime.json for GitHub Pages")
     parser.add_argument("--telegram", action="store_true", help="Send top focus setups to Telegram via env secrets")
+    parser.add_argument("--auto-discover", action="store_true", help="Auto-discover all liquid Fresh IPOs + top RS leaders (up to 100 total) from NSE Bhavcopy")
     args = parser.parse_args()
 
     symbols = load_watchlist(args.watchlist, args.symbols)
@@ -805,15 +876,27 @@ def main() -> int:
 
     data_map: dict[str, pd.DataFrame] = {}
     if args.source in ("auto", "bhavcopy"):
-        print(f"[*] Fetching official NSE UDiFF Bhavcopy for {len(symbols)} symbols...")
-        data_map = fetch_nse_bhavcopy_data(symbols)
-        if data_map:
-            print(f"[+] Loaded {len(data_map)}/{len(symbols)} symbols from NSE Bhavcopy.")
-        elif args.source == "bhavcopy":
-            print("[!] Could not fetch NSE Bhavcopy files (check network/market holiday).")
-            return 1
+        if args.auto_discover:
+            print("[*] Fetching full NSE UDiFF Bhavcopy to auto-discover Fresh IPOs & top RS leaders...")
+            all_bhav = fetch_nse_bhavcopy_data(None)
+            if all_bhav:
+                symbols, counts = discover_universe(all_bhav, symbols, max_total=MAX_WATCHLIST_SIZE)
+                data_map = {sym: all_bhav[sym] for sym in symbols if sym in all_bhav}
+                print(
+                    f"[+] Auto-discovered {len(symbols)} stocks "
+                    f"({counts['manual']} manual + {counts['fresh_ipo']} fresh IPOs + {counts['leaders']} RS leaders)."
+                )
         else:
-            print("[!] NSE Bhavcopy unavailable from this IP; falling back to yfinance...")
+            print(f"[*] Fetching official NSE UDiFF Bhavcopy for {len(symbols)} symbols...")
+            data_map = fetch_nse_bhavcopy_data(symbols)
+            if data_map:
+                print(f"[+] Loaded {len(data_map)}/{len(symbols)} symbols from NSE Bhavcopy.")
+
+        if not data_map:
+            if args.source == "bhavcopy":
+                print("[!] Could not fetch NSE Bhavcopy files (check network/market holiday).")
+                return 1
+            print("[!] NSE Bhavcopy unavailable from this IP; falling back to yfinance on watchlist.txt...")
 
     if not data_map and args.source in ("auto", "yfinance"):
         print(f"[*] Fetching daily EOD candles via yfinance for {len(symbols)} NSE symbols...")
